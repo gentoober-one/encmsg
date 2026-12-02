@@ -1,0 +1,71 @@
+.TH ENCMSG 1 "Dezembro de 2026" "encmsg" "Comandos de usuário"
+.SH NOME
+encmsg \- enviar, ler e assinar mensagens OpenPGP com GnuPG
+.SH SINOPSE
+.B encmsg
+.I operação
+.RI [ argumentos ]
+.SH DESCRIÇÃO
+Escolha primeiro uma identidade com chave privada no seu GnuPG.
+Identifique chaves por e-mail, ID ou fingerprint. A saída normal contém o
+resultado; os avisos e diagnósticos são escritos na saída de erros.
+.SH OPÇÕES
+.TP
+.BR \-i ", " \-\-identity " [ID]"
+Seleciona a identidade ou mostra a fingerprint atual.
+.TP
+.BR \-a ", " \-\-import " [ARQUIVO|-]"
+Importa chaves públicas. Sem arquivo, lê a entrada padrão.
+.TP
+.BR \-l ", " \-\-list
+Lista contatos e fingerprints.
+.TP
+.BR \-v ", " \-\-verify " ID [FINGERPRINT]"
+Compara a fingerprint primária completa e certifica localmente a chave.
+Obtenha a fingerprint do titular por canal independente. Quando omitida,
+ela é solicitada pelo programa. Confira antes os nomes associados à chave.
+.TP
+.BR \-s ", " \-\-send " ID [ID ...] [\-\-sign] [\-\-self]"
+Criptografa texto multilinha em formato ASCII. No terminal, pressione Ctrl+D
+em uma linha vazia para concluir. Use \-\-sign para assinar a mensagem
+e \-\-self para poder reler uma cópia com sua chave.
+.TP
+.BR \-r ", " \-\-read " [ARQUIVO|-]"
+Descriptografa um arquivo ou a entrada padrão. Ao colar no terminal,
+a linha END PGP MESSAGE encerra a leitura. O GnuPG verifica as assinaturas
+presentes. O conteúdo fica em memória até a conclusão bem-sucedida.
+.TP
+.BR \-\-sign " [ARQUIVO|-]"
+Gera texto público com assinatura OpenPGP em formato legível.
+Leia a entrada padrão omitindo o arquivo. Confira com gpg \-\-verify ARQUIVO.
+.TP
+.BR \-e ", " \-\-export " [ID]"
+Exporta a chave pública indicada ou a da identidade atual.
+.TP
+.BR \-m ", " \-\-menu
+Abre o menu interativo.
+.TP
+.BR \-h ", " \-\-help
+Mostra exemplos e a lista de opções.
+.SH EXEMPLOS
+.nf
+encmsg \-\-identity eu@exemplo.com
+encmsg \-\-import contato.asc
+encmsg \-\-verify contato@exemplo.com
+encmsg \-\-send contato@exemplo.com \-\-self > carta.asc
+encmsg \-\-read carta.asc
+encmsg \-\-sign anuncio.txt > anuncio.asc
+.fi
+.SH AMBIENTE
+.B GNUPGHOME
+seleciona o chaveiro. O padrão é ~/.gnupg.
+.SH ARQUIVOS
+O arquivo encmsg-identidade dentro do chaveiro guarda a fingerprint selecionada.
+.SH STATUS DE SAÍDA
+Zero indica sucesso. Um valor diferente indica erro de entrada, de configuração
+ou do GnuPG.
+.SH VEJA TAMBÉM
+.BR gpg (1),
+.BR bash (1)
+.SH AUTORIA
+gentoober

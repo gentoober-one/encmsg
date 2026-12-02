@@ -1,0 +1,22 @@
+# Autocompletar do Bash para encmsg.
+_encmsg() {
+    local atual=${COMP_WORDS[COMP_CWORD]} comando=${COMP_WORDS[1]-} item
+    local -a opcoes=()
+    COMPREPLY=()
+    if (( COMP_CWORD == 1 )); then
+        opcoes=(--identity -i --send -s --read -r --list -l --import -a --verify -v --export -e --menu -m --sign --help -h)
+    else
+        case $comando in
+            --send|-s) opcoes=(--sign --self);;
+            --import|-a|--read|-r|--sign)
+                (( COMP_CWORD == 2 )) || return 0
+                compopt -o filenames 2>/dev/null || :
+                while IFS= read -r item; do COMPREPLY+=("$item"); done < <(compgen -f -- "$atual")
+                return 0;;
+        esac
+    fi
+    for item in "${opcoes[@]}"; do
+        if [[ $item == "$atual"* ]]; then COMPREPLY+=("$item"); fi
+    done
+}
+complete -F _encmsg encmsg

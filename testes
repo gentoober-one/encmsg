@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+set -eu -o pipefail
+umask 077
+(( EUID != 0 )) || { echo 'Execute como usuário comum.' >&2; exit 1; }
+programa=$(cd -- "$(dirname -- "$0")" && pwd)/encmsg
+pasta=$(mktemp -d)
+limpar() {
+    for localidade in "$pasta"/chaveiro-*; do
+        GNUPGHOME=$localidade gpgconf --kill all || :
+    done
+    rm -rf -- "$pasta"
+}
+trap limpar EXIT
+usar() { export GNUPGHOME=$pasta/chaveiro-$1; }
+gerar() {
+    usar "$1"
+    mkdir -m 700 "$GNUPGHOME"
+    gpg --no-options --batch --passphrase '' --quick-generate-key "$1 <$1@exemplo.invalid>" ed25519 cert,sign 0
+    local primaria
+    primaria=$(gpg --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10; exit}')
+    gpg --batch --passphrase '' --quick-add-key "$primaria" cv25519 encr 0
+    "$programa" --identity "$primaria"
+    "$programa" --export > "$pasta/$1.asc"
+}
+rejeitar() {
+    if "$@"; then printf 'Sucesso inesperado: %s\n' "$1" >&2; exit 1; fi
+}
+usar inicial
+mkdir -m 700 "$GNUPGHOME"
+"$programa" -h | cmp - <("$programa" --help)
+rejeitar "$programa" -l
+rejeitar "$programa" --send destinatario </dev/null
+for nome in ana bia caio; do gerar "$nome"; done
+usar bia
+mv -- "$GNUPGHOME/encmsg-identidade" "$GNUPGHOME/encms-identidade"
+[[ $("$programa" --identity) == "$(cat "$GNUPGHOME/encms-identidade")" ]]
+"$programa" -i bia@exemplo.invalid
+"$programa" -l | cmp - <("$programa" --list)
+bia=$("$programa" --identity)
+usar caio
+caio=$("$programa" --identity)
+usar ana
+"$programa" --sign "$pasta/bia.asc" > "$pasta/publicacao.asc"
+gpg --batch --verify "$pasta/publicacao.asc"
+sed 's/BEGIN PGP PUBLIC KEY BLOCK/BEGIN PGP ALTERADO/' "$pasta/publicacao.asc" > "$pasta/alterada.asc"
+rejeitar gpg --batch --verify "$pasta/alterada.asc"
+"$programa" --import "$pasta/bia.asc"
+"$programa" --import - < "$pasta/caio.asc"
+rejeitar "$programa" --verify bia@exemplo.invalid "$caio"
+rejeitar "$programa" --send bia@exemplo.invalid </dev/null 2>"$pasta/erro-envio"
+grep -Fq 'encmsg --verify bia@exemplo.invalid' "$pasta/erro-envio"
+"$programa" --verify bia@exemplo.invalid "$bia"
+"$programa" --verify "${caio: -16}" "$caio"
+mensagem() { printf '%s\n' 'Primeira linha' '' '  segunda com espaços  ' '-fim'; }
+mensagem | "$programa" --send --sign --self bia@exemplo.invalid "$caio" > "$pasta/carta.asc"
+for nome in ana bia caio; do
+    usar "$nome"
+    if [[ $nome != ana ]]; then
+        rejeitar "$programa" --read "$pasta/carta.asc" > "$pasta/saida"
+        [[ ! -s $pasta/saida ]]
+        "$programa" --import "$pasta/ana.asc"
+    fi
+    "$programa" --read - < "$pasta/carta.asc" | cmp - <(mensagem)
+done
+usar ana
+mensagem | "$programa" --send "$bia" > "$pasta/sem-copia.asc"
+rejeitar "$programa" --read "$pasta/sem-copia.asc"
+usar bia
+"$programa" --read "$pasta/sem-copia.asc" | cmp - <(mensagem)
+rejeitar "$programa" --import < /dev/null
+rejeitar "$programa" --read < /dev/null
+# Um pseudoterminal mantém stdin aberto depois do rodapé.
+python3 - "$programa" "$pasta/sem-copia.asc" <<'PY'
+import os, pty, subprocess, sys
+mestre, escravo = pty.openpty()
+try:
+    with subprocess.Popen([sys.argv[1], "-s", "bia@exemplo.invalid"], stdin=escravo,
+                          stdout=subprocess.PIPE) as processo:
+        os.write(mestre, b"linha um\nlinha dois\n\x04")
+        try:
+            cifrada, _ = processo.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            processo.kill()
+            raise
+        assert processo.returncode == 0
+        clara = subprocess.check_output([sys.argv[1], "-r"], input=cifrada)
+        assert clara == b"linha um\nlinha dois\n"
+finally:
+    os.close(mestre)
+    os.close(escravo)
+mestre, escravo = pty.openpty()
+try:
+    with subprocess.Popen([sys.argv[1], "--read"], stdin=escravo,
+                          stdout=subprocess.PIPE) as processo:
+        with open(sys.argv[2], "rb") as carta:
+            os.write(mestre, carta.read())
+        try:
+            dados, _ = processo.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            processo.kill()
+            raise
+        assert processo.returncode == 0
+        assert dados == b"Primeira linha\n\n  segunda com espa\xc3\xa7os  \n-fim\n"
+finally:
+    os.close(mestre)
+    os.close(escravo)
+PY
+printf 'Testes concluídos com sucesso.\n'

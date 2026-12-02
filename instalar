@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -eu
+(( EUID != 0 )) || { echo 'Execute como usuário comum.' >&2; exit 1; }
+cd -- "$(dirname -- "$0")"
+dados=${XDG_DATA_HOME:-"$HOME/.local/share"}
+install -Dm755 encmsg "$HOME/.local/bin/encmsg"
+install -Dm644 manual/encmsg.1 "$dados/man/man1/encmsg.1"
+install -Dm644 completamento/encmsg "${BASH_COMPLETION_USER_DIR:-$dados/bash-completion}/completions/encmsg"
+printf 'Instalação concluída. Experimente encmsg -h e man encmsg.\n'

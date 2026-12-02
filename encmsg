@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# Mensagens OpenPGP para Linux
+set -eu -o pipefail
+umask 077
+falhar() { printf 'encmsg: %s\n' "$*" >&2; exit 1; }
+(( EUID != 0 )) || falhar 'Execute como usuário comum.'
+gpg_base=(gpg --no-options --batch --no-tty --no-auto-key-retrieve --auto-key-locate clear,local --trust-model pgp)
+chaveiro=${GNUPGHOME:-"$HOME/.gnupg"}
+cadastro=$chaveiro/encmsg-identidade
+if [[ -t 0 ]]; then GPG_TTY=$(tty); export GPG_TTY; fi
+ler() { printf '%s' "$1" >&2; IFS= read -r "$2"; }
+impressao() {
+    local seletor=$1 lista tipo=$2
+    [[ -n $seletor ]] || falhar 'Identificador vazio.'
+    if [[ $seletor == *@* && $seletor != *'<'* ]]; then seletor="<$seletor>"; fi
+    lista=$("${gpg_base[@]}" --with-colons --fingerprint "$tipo" -- "$seletor") || return
+    local resultado
+    resultado=$(awk -F: '$1=="pub" || $1=="sec" {p=1} $1=="fpr" && p {print $10; p=0}' <<< "$lista")
+    [[ -n $resultado && $resultado != *$'\n'* ]] || falhar 'Identificador ausente ou ambíguo. Use a fingerprint primária.'
+    printf '%s\n' "$resultado"
+}
+propria() {
+    local valor cadastro=$cadastro
+    if [[ ! -e $cadastro && -r $chaveiro/encms-identidade ]]; then cadastro=$chaveiro/encms-identidade; fi
+    [[ -r $cadastro ]] || falhar 'Escolha primeiro sua identidade com encmsg --identity ID.'
+    IFS= read -r valor < "$cadastro"
+    impressao "$valor" --list-secret-keys
+}
+identidade() (
+    if (( $# == 0 )); then propria; return; fi
+    (( $# == 1 )) || falhar 'Informe apenas uma identidade.'
+    valor=$(impressao "$1" --list-secret-keys) || falhar 'Escolha uma chave pessoal disponível no GnuPG. Se ela estiver em um backup, importe-o primeiro com gpg --import ARQUIVO.'
+    arquivo=$(mktemp -- "$chaveiro/.encmsg-identidade.XXXXXXXX")
+    trap 'rm -f -- "$arquivo"' EXIT
+    printf '%s\n' "$valor" > "$arquivo"
+    mv -fT -- "$arquivo" "$cadastro"
+    printf 'Identidade selecionada: %s\n' "$valor" >&2
+)
+importar() (
+    temporario=$(mktemp -d)
+    trap 'rm -rf -- "$temporario"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    # A própria cópia examinada será importada. O chaveiro real só recebe material público.
+    if [[ ${1:--} == - ]]; then cat; else cat -- "$1"; fi > "$temporario/entrada"
+    tipos=$("${gpg_base[@]}" --homedir "$temporario" --with-colons --show-keys < "$temporario/entrada")
+    [[ $tipos == pub:* && $'\n'$tipos != *$'\nsec:'* && $'\n'$tipos != *$'\nssb:'* ]] || falhar 'Forneça somente chaves públicas.'
+    "${gpg_base[@]}" --import-options import-clean --import < "$temporario/entrada"
+)
+verificar() {
+    local alvo esperada assinante
+    alvo=$(impressao "$1" --list-keys)
+    esperada=${2:-}
+    if [[ -z $esperada ]]; then ler 'Fingerprint primária recebida por canal independente: ' esperada; fi
+    esperada=${esperada//[[:space:]]/}
+    [[ ${esperada^^} == "$alvo" ]] || falhar 'Fingerprint divergente. Certificação cancelada.'
+    assinante=$(propria)
+    "${gpg_base[@]}" --local-user "$assinante" --quick-lsign-key "$alvo"
+}
+conferir_destinatario() {
+    local estado codigo
+    # Consulte a decisão do próprio GPG sem consumir a mensagem em stdin.
+    if estado=$("${gpg_base[@]}" --status-fd 3 --recipient "$1" --encrypt 3>&1 >/dev/null </dev/null); then
+        return 0
+    else
+        codigo=$?
+    fi
+    if [[ $estado == *'[GNUPG:] INV_RECP 10 '* ]]; then
+        printf 'O GPG ainda não reconhece a validade deste contato. Confirme a fingerprint primária por outro canal e execute:\n  encmsg --verify %q\n' "$2" >&2
+    fi
+    return "$codigo"
+}
+enviar() {
+    local -a opcoes=() destinatarios=()
+    local assinar=0 copia=0 alvo
+    while (( $# )); do
+        case $1 in
+            --sign) assinar=1 ;;
+            --self) copia=1 ;;
+            -*) falhar "Opção desconhecida: $1" ;;
+            *) alvo=$(impressao "$1" --list-keys)
+               conferir_destinatario "$alvo" "$1"
+               destinatarios+=(--recipient "$alvo") ;;
+        esac
+        shift
+    done
+    (( ${#destinatarios[@]} )) || falhar 'Informe ao menos um destinatário.'
+    if (( copia || assinar )); then alvo=$(propria); fi
+    if (( copia )); then
+        conferir_destinatario "$alvo" "$alvo"
+        destinatarios+=(--recipient "$alvo")
+    fi
+    if (( assinar )); then opcoes+=(--local-user "$alvo" --sign); fi
+    if [[ -t 0 ]]; then printf 'Digite a mensagem. Termine com Ctrl+D em uma linha vazia.\n' >&2; fi
+    "${gpg_base[@]}" --armor "${destinatarios[@]}" "${opcoes[@]}" --encrypt
+}
+bloco() {
+    local linha
+    while IFS= read -r linha || [[ -n $linha ]]; do
+        linha=${linha%$'\r'}
+        printf '%s\n' "$linha"
+        if [[ $linha == '-----END PGP MESSAGE-----' ]]; then return; fi
+    done
+    falhar 'Bloco PGP incompleto.'
+}
+abrir() {
+    # Retenha bytes em memória até o GPG confirmar integridade e assinaturas presentes.
+    python3 -c 'import subprocess, sys
+resultado = subprocess.run(sys.argv[1:], stdout=subprocess.PIPE)
+if resultado.returncode == 0:
+    sys.stdout.buffer.write(resultado.stdout)
+sys.exit(resultado.returncode if resultado.returncode >= 0 else 1)' "${gpg_base[@]}" --decrypt
+}
+descriptografar() {
+    if [[ ${1:--} != - ]]; then abrir < "$1"
+    elif [[ -t 0 ]]; then printf 'Cole o bloco PGP completo.\n' >&2; bloco | abrir
+    else abrir; fi
+}
+exportar() {
+    local alvo
+    if (( $# )); then alvo=$(impressao "$1" --list-keys); else alvo=$(propria); fi
+    "${gpg_base[@]}" --armor --export "$alvo"
+}
+menu() {
+    local escolha valor resposta
+    local -a argumentos
+    [[ -t 0 ]] || falhar 'Use um subcomando ao trabalhar com pipes.'
+    while ler $'\n1 Enviar  2 Descriptografar  3 Importar  4 Verificar\n5 Contatos  6 Identidade  7 Exportar chave pública  0 Sair\nEscolha: ' escolha; do
+        argumentos=()
+        case $escolha in
+            1) while ler 'E-mail, ID ou fingerprint (vazio encerra a lista): ' valor && [[ -n $valor ]]; do argumentos+=("$valor"); done
+               ler 'Incluir cópia para você? [s/N] ' resposta
+               if [[ $resposta == [sS] ]]; then argumentos+=(--self); fi
+               ler 'Assinar? [s/N] ' resposta
+               if [[ $resposta == [sS] ]]; then argumentos+=(--sign); fi
+               argumentos=(--send "${argumentos[@]}");;
+            2) ler 'Arquivo (vazio para colar): ' valor; argumentos=(--read "${valor:--}");;
+            3) ler 'Arquivo de chave pública: ' valor; argumentos=(--import "$valor");;
+            4) ler 'Contato: ' valor; argumentos=(--verify "$valor");;
+            5) argumentos=(--list);;
+            6) ler 'Sua chave privada já existente (ID ou e-mail): ' valor; argumentos=(--identity "$valor");;
+            7) ler 'Contato (vazio para sua identidade): ' valor; argumentos=(--export); if [[ -n $valor ]]; then argumentos+=("$valor"); fi;;
+            0) return;;
+            *) continue;;
+        esac
+        bash "${BASH_SOURCE[0]}" "${argumentos[@]}" || printf 'Operação falhou.\n' >&2
+    done
+}
+ajuda() {
+    cat <<'FIM'
+Comece escolhendo sua chave pessoal do GnuPG:
+  encmsg --identity voce@exemplo.com
+
+Para enviar, digite a mensagem e termine com Ctrl+D numa linha vazia:
+  encmsg --send contato@exemplo.com
+
+Para ler, cole o bloco PGP completo, incluindo o rodapé:
+  encmsg --read
+
+Flags (ID pode ser e-mail, ID de chave ou fingerprint):
+  -i, --identity [ID]          Escolher identidade ou mostrar a atual
+  -s, --send ID [ID ...]       Criptografar para um ou mais contatos
+          --sign               Assinar o envio
+      --sign [ARQUIVO|-]       Assinar texto legível para publicação
+          --self               Incluir sua chave para reler depois
+  -r, --read [ARQUIVO|-]       Ler do arquivo, do terminal ou de um pipe
+  -l, --list                   Listar chaves e fingerprints
+  -a, --import [ARQUIVO|-]     Importar chaves públicas de arquivo ou stdin
+  -v, --verify ID [FINGERPRINT] Conferir fingerprint e certificar localmente
+  -e, --export [ID]            Exportar chave pública (por padrão, a sua)
+  -m, --menu                   Abrir o menu interativo
+  -h, --help                   Mostrar esta ajuda
+FIM
+}
+comando=${1:---help}
+if (( $# )); then shift; fi
+case $comando in
+    --help|-h) ajuda; exit;;
+    --identity|-i) identidade "$@"; exit;;
+    --sign|--send|-s|--read|-r|--import|-a|--verify|-v|--export|-e|--list|-l|--menu|-m) ;;
+    *) falhar "Flag desconhecida: $comando. Consulte encmsg --help.";;
+esac
+propria >/dev/null
+case $comando in
+    --sign) (( $# <= 1 )) || falhar 'Uso: encmsg --sign [ARQUIVO|-]'
+        assinante=$(propria)
+        "${gpg_base[@]}" --local-user "$assinante" --output - --clearsign -- "${1:--}";;
+    --send|-s) enviar "$@";;
+    --verify|-v) (( $# == 1 || $# == 2 )) || falhar 'Uso: encmsg --verify ID [FINGERPRINT]'; verificar "$@";;
+    --import|-a) (( $# <= 1 )) || falhar 'Uso: encmsg --import [ARQUIVO|-]'; importar "$@";;
+    --export|-e) (( $# <= 1 )) || falhar 'Uso: encmsg --export [ID]'; exportar "$@";;
+    --read|-r) (( $# <= 1 )) || falhar 'Uso: encmsg --read [ARQUIVO|-]'; descriptografar "$@";;
+    --list|-l) (( $# == 0 )) || falhar 'Uso: encmsg --list'; "${gpg_base[@]}" --fingerprint --list-keys;;
+    --menu|-m) (( $# == 0 )) || falhar 'Uso: encmsg --menu'; menu;;
+esac
