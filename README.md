@@ -45,7 +45,7 @@ encmsg --send ana@exemplo.com bia@exemplo.com --sign --self > mensagem.asc
 encmsg --read mensagem.asc
 ```
 
-O GnuPG verifica as assinaturas presentes e escreve o resultado no terminal. Confira a fingerprint do assinante. A leitura também aceita mensagens sem assinatura. O texto claro só é liberado após o sucesso do GnuPG e fica em memória durante a leitura. Redirecionar a saída de `--read` para um arquivo salva esse texto.
+O GnuPG verifica as assinaturas presentes. O `encmsg` informa no terminal a fingerprint primária de cada assinatura válida ou avisa quando a mensagem não tem assinatura. Compare a fingerprint por um canal independente. O texto claro só é liberado após o sucesso do GnuPG e fica em memória durante a leitura. Redirecionar a saída de `--read` para um arquivo salva esse texto.
 
 ## Assinatura de uma publicação
 

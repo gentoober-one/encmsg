@@ -40,6 +40,7 @@ bia=$("$programa" --identity)
 usar caio
 caio=$("$programa" --identity)
 usar ana
+ana=$("$programa" --identity)
 "$programa" --sign "$pasta/bia.asc" > "$pasta/publicacao.asc"
 gpg --batch --verify "$pasta/publicacao.asc"
 sed 's/BEGIN PGP PUBLIC KEY BLOCK/BEGIN PGP ALTERADO/' "$pasta/publicacao.asc" > "$pasta/alterada.asc"
@@ -60,13 +61,52 @@ for nome in ana bia caio; do
         [[ ! -s $pasta/saida ]]
         "$programa" --import "$pasta/ana.asc"
     fi
-    "$programa" --read - < "$pasta/carta.asc" | cmp - <(mensagem)
+    "$programa" --read - < "$pasta/carta.asc" 2>"$pasta/assinante" | cmp - <(mensagem)
+    grep -Fq "Assinatura válida; fingerprint primária: $ana" "$pasta/assinante"
 done
+usar ana
+# Uma assinatura feita por subchave deve identificar a fingerprint primária.
+gpg --batch --pinentry-mode loopback --passphrase '' --quick-add-key "$ana" ed25519 sign 0
+assinatura_sub=$(gpg --with-colons --list-secret-keys "$ana" | awk -F: '$1=="ssb" {subchave=($12 ~ /s/);next} subchave && $1=="fpr" {print $10; exit}')
+mensagem | gpg --batch --trust-model always --local-user "${assinatura_sub}!" --recipient "$bia" --sign --encrypt > "$pasta/subchave.gpg"
+gpg --armor --export "$ana" > "$pasta/ana-atualizada.asc"
+usar bia
+"$programa" --import "$pasta/ana-atualizada.asc"
+"$programa" --read "$pasta/subchave.gpg" 2>"$pasta/assinante-subchave" | cmp - <(mensagem)
+grep -Fq "Assinatura válida; fingerprint primária: $ana" "$pasta/assinante-subchave"
 usar ana
 mensagem | "$programa" --send "$bia" > "$pasta/sem-copia.asc"
 rejeitar "$programa" --read "$pasta/sem-copia.asc"
 usar bia
-"$programa" --read "$pasta/sem-copia.asc" | cmp - <(mensagem)
+"$programa" --read "$pasta/sem-copia.asc" 2>"$pasta/sem-assinatura" | cmp - <(mensagem)
+grep -Fq 'Mensagem sem assinatura.' "$pasta/sem-assinatura"
+# Em falhas de integridade ou assinatura não pode haver qualquer texto em stdout.
+python3 - "$pasta/carta.asc" "$pasta/carta-corrompida.asc" <<'PY'
+import sys
+data = bytearray(open(sys.argv[1], 'rb').read())
+start = data.index(b'\n\n') + 2
+index = next(i for i in range(start, len(data)) if data[i] in b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')
+data[index] = ord('B') if data[index] != ord('B') else ord('C')
+open(sys.argv[2], 'wb').write(data)
+PY
+rejeitar "$programa" --read "$pasta/carta-corrompida.asc" > "$pasta/saida-corrompida"
+[[ ! -s $pasta/saida-corrompida ]]
+mkdir "$pasta/sem-python"
+ln -s "$(command -v gpg)" "$pasta/sem-python/gpg"
+ln -s "$(command -v awk)" "$pasta/sem-python/awk"
+if PATH="$pasta/sem-python" /bin/bash "$programa" --read "$pasta/sem-copia.asc" >"$pasta/saida" 2>"$pasta/erro-python"; then
+    printf '%s\n' 'Leitura sem Python deveria falhar.' >&2; exit 1
+fi
+grep -Fq 'Python 3 é necessário' "$pasta/erro-python"
+mkdir "$pasta/sem-dependencias" "$pasta/sem-identidade"
+ln -s "$(command -v cat)" "$pasta/sem-dependencias/cat"
+if PATH="$pasta/sem-dependencias" GNUPGHOME="$pasta/sem-identidade" /bin/bash "$programa" --read >"$pasta/saida" 2>"$pasta/erro-python"; then
+    printf '%s\n' 'Leitura sem Python deveria falhar antes de procurar identidade.' >&2; exit 1
+fi
+grep -Fq 'Python 3 é necessário' "$pasta/erro-python"
+[[ ! -s $pasta/saida ]]
+PATH="$pasta/sem-dependencias" GNUPGHOME="$pasta/sem-identidade" /bin/bash "$programa" --help > "$pasta/ajuda-sem-python"
+grep -Fq 'encmsg --read' "$pasta/ajuda-sem-python"
 rejeitar "$programa" --import < /dev/null
 rejeitar "$programa" --read < /dev/null
 # Um pseudoterminal mantém stdin aberto depois do rodapé.

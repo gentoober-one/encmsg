@@ -4,7 +4,7 @@ set -eu -o pipefail
 umask 077
 falhar() { printf 'encmsg: %s\n' "$*" >&2; exit 1; }
 (( EUID != 0 )) || falhar 'Execute como usuário comum.'
-gpg_base=(gpg --no-options --batch --no-tty --no-auto-key-retrieve --auto-key-locate clear,local --trust-model pgp)
+gpg_base=(gpg --no-options --batch --no-tty --no-auto-key-retrieve --auto-key-locate "clear,local" --trust-model pgp)
 chaveiro=${GNUPGHOME:-"$HOME/.gnupg"}
 cadastro=$chaveiro/encmsg-identidade
 if [[ -t 0 ]]; then GPG_TTY=$(tty); export GPG_TTY; fi
@@ -29,12 +29,12 @@ propria() {
 identidade() (
     if (( $# == 0 )); then propria; return; fi
     (( $# == 1 )) || falhar 'Informe apenas uma identidade.'
-    valor=$(impressao "$1" --list-secret-keys) || falhar 'Escolha uma chave pessoal disponível no GnuPG. Se ela estiver em um backup, importe-o primeiro com gpg --import ARQUIVO.'
+    identidade_escolhida=$(impressao "$1" --list-secret-keys) || falhar 'Escolha uma chave pessoal disponível no GnuPG. Se ela estiver em um backup, importe-o primeiro com gpg --import ARQUIVO.'
     arquivo=$(mktemp -- "$chaveiro/.encmsg-identidade.XXXXXXXX")
     trap 'rm -f -- "$arquivo"' EXIT
-    printf '%s\n' "$valor" > "$arquivo"
+    printf '%s\n' "$identidade_escolhida" > "$arquivo"
     mv -fT -- "$arquivo" "$cadastro"
-    printf 'Identidade selecionada: %s\n' "$valor" >&2
+    printf 'Identidade selecionada: %s\n' "$identidade_escolhida" >&2
 )
 importar() (
     temporario=$(mktemp -d)
@@ -105,11 +105,47 @@ bloco() {
 }
 abrir() {
     # Retenha bytes em memória até o GPG confirmar integridade e assinaturas presentes.
-    python3 -c 'import subprocess, sys
-resultado = subprocess.run(sys.argv[1:], stdout=subprocess.PIPE)
-if resultado.returncode == 0:
-    sys.stdout.buffer.write(resultado.stdout)
-sys.exit(resultado.returncode if resultado.returncode >= 0 else 1)' "${gpg_base[@]}" --decrypt
+    command -v python3 >/dev/null 2>&1 || falhar 'Python 3 é necessário para ler mensagens.'
+    python3 -c 'import os, re, subprocess, sys, threading
+read_fd, write_fd = os.pipe()
+status = bytearray()
+def read_status():
+    with os.fdopen(read_fd, "rb") as stream:
+        while True:
+            part = stream.read(8192)
+            if not part:
+                break
+            status.extend(part)
+thread = threading.Thread(target=read_status, daemon=True)
+try:
+    process = subprocess.Popen(sys.argv[1:] + ["--status-fd", str(write_fd), "--decrypt"],
+                               stdout=subprocess.PIPE, pass_fds=(write_fd,))
+except BaseException:
+    os.close(read_fd)
+    os.close(write_fd)
+    raise
+os.close(write_fd)
+thread.start()
+output, _ = process.communicate()
+thread.join()
+records = [line[len(b"[GNUPG:] "):].split() for line in bytes(status).splitlines()
+           if line.startswith(b"[GNUPG:] ")]
+tags = [record[0] for record in records if record]
+invalid = {b"BADSIG", b"ERRSIG", b"EXPSIG", b"EXPKEYSIG", b"REVKEYSIG",
+           b"KEYEXPIRED", b"SIGEXPIRED", b"KEYREVOKED", b"NO_PUBKEY",
+           b"DECRYPTION_FAILED", b"BADMDC", b"NODATA"}
+sigs = [record for record in records if record and record[0] == b"VALIDSIG"]
+if (process.returncode != 0 or invalid.intersection(tags) or
+    (b"NEWSIG" in tags and len(sigs) != tags.count(b"NEWSIG")) or
+    any(len(record) < 11 or not re.fullmatch(rb"(?:[A-F0-9]{40}|[A-F0-9]{64})", record[10]) for record in sigs)):
+    print("encmsg: mensagem ou assinatura inválida.", file=sys.stderr)
+    sys.exit(1)
+if sigs:
+    for record in sigs:
+        print("Assinatura válida; fingerprint primária: " + record[10].decode("ascii"), file=sys.stderr)
+else:
+    print("Mensagem sem assinatura.", file=sys.stderr)
+sys.stdout.buffer.write(output)' "${gpg_base[@]}"
 }
 descriptografar() {
     if [[ ${1:--} != - ]]; then abrir < "$1"
@@ -180,6 +216,9 @@ case $comando in
     --sign|--send|-s|--read|-r|--import|-a|--verify|-v|--export|-e|--list|-l|--menu|-m) ;;
     *) falhar "Flag desconhecida: $comando. Consulte encmsg --help.";;
 esac
+if [[ $comando == --read || $comando == -r ]]; then
+    command -v python3 >/dev/null 2>&1 || falhar 'Python 3 é necessário para ler mensagens.'
+fi
 propria >/dev/null
 case $comando in
     --sign) (( $# <= 1 )) || falhar 'Uso: encmsg --sign [ARQUIVO|-]'
