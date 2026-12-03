@@ -66,26 +66,26 @@ Execute `./testes` como usuário comum. A suíte gera identidades descartáveis 
 -----BEGIN PGP SIGNED MESSAGE-----
 Hash: SHA512
 
-Publicação do encmsg 1.0.0 para Linux
+Publicação do encmsg 1.0.1 para Linux
 
 O encmsg envia, lê e assina mensagens OpenPGP pelo terminal usando o GnuPG.
 Esta publicação inclui o manual em português, o completamento do Bash e testes com chaveiros temporários.
 
 Repositório: https://github.com/gentoober-one/encmsg
-SHA-256 do executável encmsg: 3d1215fbcc4cfe081b69d968747279fbddeb8625b31aec518e7575bd78857db7
-Assinado por gentoober com o próprio encmsg.
+SHA-256 do executável encmsg: b0d8c99cc3ac3b596f4697d765bfa17cb82018384964690026987f249cd3ad19
+Assinado por gentoober, com o próprio encmsg.
 -----BEGIN PGP SIGNATURE-----
 
-iQGzBAEBCgAdFiEEHLJ8k9+INfr7PI9mak/rRMym3WAFAmsPsJEACgkQak/rRMym
-3WDtrgwAtj0NKJ83SwsCQsqMnLSnspC51jmXYs240U6saggjVQFd6ejd/YgyL5gz
-6BUtAXGz4jGQUqOvOOVZtmALv3z2grK7UCg0ZTjRWptVfHsFGyne8EyNdSIqog+n
-MJa6gxMBNwhCOIbdv78X6afQYGAFiNHGD9fegezejqO3g9StjNMblKO72Q1QLtMR
-ti93OIxSCjIO4rPgaa3TOOkn3A8TkYqInXkcv12Om8nthjkPe1T/c2fpKuqelhB6
-7qrmt+KGDBg5UEvzxwgCmeRChoHehwm5vHYGqLnIG9xWG47nFrJv02H3Rmv9HNvS
-k6ATYBRhLdGUo0MEWw+JdiHPuGG5g1udBuiX72UFFZz/BGaAy2J96+cgsw+dxPDW
-rt7We5JMtv2ygCc7ivdjUIvMypgD8G14iLp6bHQia0XppKZFdiW3n6XukZ35VONn
-DVvB0oNe1zNOFWJPH/+wPrzCLruYqx3CAKrTjMSEPNAg+E4xoTYVFvFACDgZG+B5
-addR/SKx
-=qdEe
+iQGzBAEBCgAdFiEEHLJ8k9+INfr7PI9mak/rRMym3WAFAmsRnMQACgkQak/rRMym
+3WB1XQv8DIkkVWaeeWrzB4gCZTwOiTGGyxhBgD8H6rHkWwa2jGbgria1+zFQeH8v
+U0gzK70cw4fuQ6LTlk1go85EAOI8qIo5cykvvvEHViufkHpycjunGzKQdgK+ENj8
+6De47VJ2yPcP8J0piWBSDpGLds4+Gt8njXl36jUndQNSGdKFc5DZcZ94C88U4e9n
+3TqiITntJbhiEkde87IAjJFCkJoAq9aNCAl7cFfhppfNm4AszYSfMMyEjGH88t6f
+IdfzCJ+TImFPr4bGmUkWxxP8QL9jCSHFZZkWM/jbVhNTJ03YZD9hpRezMcISsJdO
+LC9gJ+QPR0x3l4eBxG/MEqW0UMP1+jBFgHgI28CtfnEcLW2YLDJgciFXT1Lj6Ww3
+muGfa8dIHHm+DkFdFtPK+gcbbOFUKi29xln/5StoIXOZOkAc2r9RJ6pm6ZcH1pG/
+gVj7Mi3J9lTv2NeA8gSr/c6cC8GWSfL4zs3v1cm/YdTATxiXxHGLZIipSuVPySZO
+qm+9qjR0
+=6N6+
 -----END PGP SIGNATURE-----
 ```
